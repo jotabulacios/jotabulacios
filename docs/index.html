@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Poné cinco fichas en el mapa y adiviná dónde queda la próxima oficina.">
+<title>La próxima oficina</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://tiles.openfreemap.org">
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.13.0/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --ink: #1c1631; --muted: #615872; --line: #e2daed; --paper: #f7f4fb;
+  --purple: #601bd3; --purple-dark: #45139a; --wash: #eee4ff; --green: #006646;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+button:focus-visible, input:focus-visible { outline: 3px solid #9560ec; outline-offset: 3px; }
+[hidden] { display: none !important; }
+.frame { max-width: 1440px; padding: 0 clamp(16px, 4vw, 62px); margin: 0 auto; }
+.topbar { border-bottom: 1px solid var(--line); }
+.topbar .frame { min-height: 68px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+.brand-mark { width: 30px; height: 30px; display: grid; place-items: center; background: var(--purple); border-radius: 9px; color: white; }
+.brand-mark::before { content: ''; border: 2px solid currentColor; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); width: 10px; height: 10px; }
+.link { color: var(--purple-dark); background: transparent; padding: 8px; border: 0; font-size: .875rem; font-weight: 750; }
+.link:hover { text-decoration: underline; }
+.hero { padding: clamp(28px, 4vw, 56px) 0 28px; display: flex; justify-content: space-between; align-items: end; gap: 20px; }
+h1,h2,p { margin: 0; }
+h1 { font-size: clamp(2.15rem, 5vw, 4.3rem); letter-spacing: -.062em; line-height: 1.02; font-weight: 850; }
+.hero p { color: var(--muted); margin-top: 12px; line-height: 1.5; }
+.badge { flex: none; margin-bottom: 3px; color: var(--purple-dark); background: var(--wash); border-radius: 100px; padding: 8px 13px; font-size: .875rem; font-weight: 750; }
+.countdown {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  margin-bottom: 18px; padding: clamp(16px, 2.4vw, 28px); border: 1px solid #46237b;
+  border-radius: 20px; color: #f9f4ff;
+  background: radial-gradient(ellipse at 90% 110%, #6240ba 0%, transparent 55%), linear-gradient(115deg, #201039, #341762);
+  box-shadow: 0 8px 26px #2d17421a;
+}
+.countdown[data-state="elapsed"] { border-color: #a079f0; background: linear-gradient(115deg, #251041, #5023a0); }
+.countdown[data-state="final"] { border-color: #caa4ff; }
+.countdown[data-state="final"] .clock-unit:last-child { background: #6937ca; }
+@media (prefers-reduced-motion: no-preference) {
+  .countdown[data-state="final"] .clock-unit:last-child { animation: countdown-pulse 1s ease-in-out infinite alternate; }
+  @keyframes countdown-pulse {
+    to { box-shadow: 0 0 18px #bd92ff80; }
+  }
+}
+.countdown h2 { font-size: clamp(1.25rem, 3vw, 1.85rem); letter-spacing: -.035em; }
+.countdown p { font-size: .875rem; color: #ece0fc; line-height: 1.5; margin-top: 5px; }
+.clock { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(100%, 324px); }
+.clock-unit { text-align: center; min-width: 0; border-radius: 10px; background: #16082865; padding: 7px 4px; }
+.clock-value { display: block; color: #fff; font-size: clamp(1.2rem, 3vw, 2rem); font-weight: 850; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.clock-unit small { font-size: .8125rem; color: #ece0fc; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(285px, 320px); gap: 18px; align-items: stretch; }
+.map-shell, .card { border: 1px solid var(--line); border-radius: 20px; background: white; box-shadow: 0 10px 28px #2d174209; }
+.map-shell { position: relative; overflow: hidden; min-height: 560px; background: #e8eee8; }
+#map { position: absolute; inset: 0; }
+.map-note { position: absolute; pointer-events: none; z-index: 1; top: 14px; left: 14px; max-width: calc(100% - 76px); border-radius: 12px; background: white; padding: 9px 13px; font-size: .875rem; font-weight: 750; box-shadow: 0 3px 14px #1c163126; }
+.map-note.error { color: #8a2731; }
+.pin { min-width: 32px; height: 32px; padding: 0 5px; border: 2px solid white; border-radius: 50%; background: var(--purple); color: white; box-shadow: 0 2px 8px #2d124d60; font: 800 13px system-ui; }
+.pin:disabled { pointer-events: none; }
+.pin.office { background: var(--green); border-radius: 9px; width: auto; padding: 0 9px; }
+.pin.office::after { content: ""; position: absolute; top: 100%; left: calc(50% - 1px); width: 2px; height: 18px; background: var(--green); }
+.pin.candidate { background: #352650; border-radius: 9px; width: auto; padding: 0 9px; }
+.card { padding: 23px; display: flex; flex-direction: column; min-width: 0; }
+.card h2, dialog h2 { font-size: 1.45rem; letter-spacing: -.035em; }
+.card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; }
+.count { font-size: .875rem; font-weight: 750; color: var(--muted); }
+label { display: block; font-size: .875rem; font-weight: 750; margin-bottom: 7px; }
+input { width: 100%; border: 1px solid #d9cfe7; background: #fff; border-radius: 10px; min-height: 44px; padding: 9px 11px; color: var(--ink); }
+.tokens { display: flex; gap: 7px; margin: 15px 0 11px; }
+.token { min-width: 31px; height: 31px; border-radius: 50%; display: grid; place-items: center; background: var(--wash); color: var(--purple-dark); font-size: .875rem; font-weight: 800; }
+.token.used { background: var(--purple); color: white; }
+.small { font-size: .875rem; line-height: 1.55; color: var(--muted); }
+.chip-list { list-style: none; margin: 12px 0; padding: 0; min-height: 110px; }
+.chip-row { display: flex; justify-content: space-between; align-items: center; font-size: .875rem; border-bottom: 1px solid #f0ebf5; min-height: 31px; }
+.chip-row button { padding: 5px 8px; }
+.actions { display: grid; gap: 7px; }
+.button { border-radius: 11px; border: 1px solid transparent; min-height: 43px; padding: 9px 13px; font-weight: 750; }
+.primary { color: white; background: var(--purple); }
+.primary:hover:not(:disabled) { background: var(--purple-dark); }
+.primary:disabled { color: #726580; background: #ede8f3; }
+.secondary { background: white; border-color: var(--line); color: var(--purple-dark); }
+.secondary:hover:not(:disabled) { background: var(--wash); }
+.secondary:disabled { color: #81778e; }
+.feedback { min-height: 24px; font-size: .875rem; line-height: 1.45; padding-top: 6px; color: var(--green); }
+.feedback[data-error="true"] { color: #92243d; }
+.rules { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
+.rules summary { color: var(--purple-dark); cursor: pointer; font-size: .875rem; font-weight: 750; }
+.rules p { margin-top: 9px; }
+#manage-panel p, #result-panel > p { margin-bottom: 13px; }
+#manage-panel .actions { margin-top: 15px; }
+#reveal-date-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+#reveal-date-form .small { margin: 6px 0 9px; }
+#reveal-date-form .button { width: 100%; }
+#reveal-date { min-width: 0; }
+.ranking { list-style: none; padding: 0; margin: 0 0 18px; }
+.rank-row { display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; align-items: center; gap: 6px; background: #faf7ff; border: 1px solid #eee6f8; border-radius: 10px; margin-top: 7px; padding: 10px 8px; font-size: .875rem; overflow-wrap: anywhere; }
+.rank-row:first-child { background: var(--wash); }
+.rank-row span:last-child { color: var(--purple-dark); font-weight: 800; }
+footer { padding: 15px 0 28px; color: var(--muted); font-size: .875rem; }
+dialog { color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 18px; max-width: min(420px, 92vw); padding: 24px; }
+dialog::backdrop { background: #1a0f31a0; }
+dialog p { margin: 10px 0 18px; line-height: 1.55; }
+.dialog-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 740px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .hero { align-items: start; flex-direction: column; gap: 12px; }
+  .map-shell { min-height: 420px; min-height: clamp(320px, 53svh, 500px); }
+  .chip-list { min-height: 0; }
+}
+@media (max-width: 600px) {
+  .countdown { flex-direction: column; align-items: start; gap: 13px; }
+}
+
+.access-panel p, .own-panel p { margin-bottom: 12px; }
+.access-panel .actions { margin-top: 12px; }
+#invite-input, #invite-output { font-family: ui-monospace, monospace; font-size: .875rem; }
+#access-tools { padding: 12px 0; margin-top: 12px; border-top: 1px solid var(--line); }
+#admin-session { margin-top: 10px; }
+#invite-output { margin-bottom: 6px; }
+#office-field { margin-top: 15px; }
+#admin-tools .button { width: 100%; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="frame">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>La próxima oficina</div>
+    <button id="mode" type="button" class="link">Organizar ronda</button>
+  </div>
+</header>
+<main class="frame">
+  <section class="hero">
+    <div>
+      <h1>¿Dónde nos mudamos?</h1>
+      <p>Repartí cinco fichas en el mapa y apostá por la próxima oficina.</p>
+    </div>
+    <span class="badge" id="status">Ronda privada</span>
+  </section>
+  <section class="countdown" id="countdown" hidden aria-labelledby="countdown-title">
+    <div role="status">
+      <h2 id="countdown-title">La revelación</h2>
+      <p id="countdown-message">La fecha se anunciará pronto.</p>
+    </div>
+    <div class="clock" id="clock" role="timer" aria-label="Tiempo hasta la revelación" hidden>
+      <div class="clock-unit"><span class="clock-value" id="days">00</span><small>días</small></div>
+      <div class="clock-unit"><span class="clock-value" id="hours">00</span><small>horas</small></div>
+      <div class="clock-unit"><span class="clock-value" id="minutes">00</span><small>min</small></div>
+      <div class="clock-unit"><span class="clock-value" id="seconds">00</span><small>seg</small></div>
+    </div>
+  </section>
+  <div class="grid">
+    <section class="map-shell" aria-label="Mapa de la ronda">
+      <div id="map"></div>
+      <div id="map-note" class="map-note">Cargando el mapa…</div>
+    </section>
+    <aside class="card">
+      <section id="gate" class="access-panel">
+        <div class="card-header"><h2 id="gate-title">Entrá a la ronda</h2></div>
+        <p class="small" id="gate-help">Usá el código que te pasó el equipo.</p>
+        <form id="join-form" hidden>
+          <label for="invite-input">Código de invitación</label>
+          <input id="invite-input" type="password" required maxlength="64" autocomplete="off" spellcheck="false">
+          <div class="actions"><button class="button primary" type="submit">Entrar al juego</button></div>
+        </form>
+        <div class="actions" id="login-actions" hidden>
+          <button class="button primary" id="login" type="button">Entrar con GitHub</button>
+        </div>
+      </section>
+      <form id="play-panel" hidden>
+        <div class="card-header">
+          <h2>Tu jugada</h2>
+          <span class="count" id="count"></span>
+        </div>
+        <label for="name">Tu nombre</label>
+        <input id="name" maxlength="55" placeholder="Ej. Sofi" required>
+        <div id="tokens" class="tokens" aria-hidden="true"></div>
+        <p class="small">Tocá el mapa para poner una ficha. Podés poner varias en un mismo lugar.</p>
+        <ol id="chip-list" class="chip-list"></ol>
+        <div class="actions">
+          <button id="save" type="submit" class="button primary" disabled>Confirmar jugada</button>
+          <button id="undo" type="button" class="link" disabled hidden>Quitar última ficha</button>
+        </div>
+      </form>
+      <section id="own-panel" class="own-panel" hidden>
+        <div class="card-header"><h2>Jugada guardada</h2></div>
+        <p class="small" id="own-message"></p>
+      </section>
+      <section id="manage-panel" hidden>
+        <div class="card-header"><h2>Organizar ronda</h2></div>
+        <p class="small" id="submission-count"></p>
+        <p class="small" id="manage-help"></p>
+        <div id="office-field" hidden>
+          <label for="office-name">Dirección de la oficina</label>
+          <input id="office-name" maxlength="110" placeholder="Ej. Av. Corrientes 1234" required>
+        </div>
+        <div class="actions">
+          <button id="close-round" type="button" class="button primary">Cerrar apuestas</button>
+          <button id="reveal" type="button" class="button primary" disabled hidden>Revelar ubicación</button>
+          <button id="reset" type="button" class="link" hidden>Empezar una ronda nueva</button>
+        </div>
+        <form id="reveal-date-form" hidden>
+          <label for="reveal-date">Fecha y hora de la revelación</label>
+          <input id="reveal-date" type="datetime-local" required aria-describedby="reveal-date-help">
+          <p id="reveal-date-help" class="small">Se usa la zona horaria de este dispositivo.</p>
+          <button class="button secondary" type="submit">Guardar fecha</button>
+          <button id="remove-date" class="link" type="button" hidden>Quitar fecha</button>
+        </form>
+        <section id="admin-tools">
+          <div id="access-tools">
+            <p class="small" id="invite-status"></p>
+            <button id="generate-invite" class="button secondary" type="button">Generar código</button>
+          </div>
+          <div id="invite-result" hidden>
+            <label for="invite-output">Código para compartir</label>
+            <input id="invite-output" readonly>
+            <button id="copy-invite" class="link" type="button">Copiar código</button>
+          </div>
+        </section>
+      </section>
+      <section id="result-panel" hidden>
+        <div class="card-header"><h2>Resultado</h2></div>
+        <p id="result-label" class="small"></p>
+        <ol id="ranking" class="ranking"></ol>
+      </section>
+      <div id="admin-session" hidden><button id="logout" type="button" class="link">Cerrar sesión de GitHub en el juego</button></div>
+      <div id="player-session" hidden><button id="leave" type="button" class="link">Salir de la ronda</button></div>
+      <p id="feedback" class="feedback" role="status"></p>
+      <details class="rules">
+        <summary>Cómo se calcula el puntaje</summary>
+        <p class="small">Cada ficha vale 100 puntos en el lugar exacto, 50 a 500 m y unos 33 a 1 km. Se mide en línea recta y se suman las cinco: 100 ÷ (1 + distancia en metros ÷ 500). El ranking muestra los puntos redondeados a dos decimales y usa ese mismo valor para los empates.</p>
+      </details>
+    </aside>
+  </div>
+  <footer>La dirección y las jugadas se muestran al revelar la oficina.</footer>
+</main>
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="dialog-actions">
+      <button class="button secondary" value="cancel" autofocus>Cancelar</button>
+      <button class="button primary" id="confirm-action" value="confirm"></button>
+    </div>
+  </form>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.13.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="./config.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
