@@ -6,7 +6,7 @@ const dateFormat = { dateStyle: 'long', timeStyle: 'short' };
 const revealDateFormat = new Intl.DateTimeFormat('es-AR', dateFormat);
 const settings = window.OFICINA_CONFIG;
 const accessKey = 'oficina-online:' + location.pathname.replace(/index\.html$/, '') + ':' + settings?.supabaseUrl;
-const returnKey = accessKey + ':organizar';
+const klausKey = accessKey + ':klaus';
 const isInvite = (value) => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 const isToken = (value) => typeof value === 'string' && /^[a-f0-9-]{36}$/i.test(value);
 const online = Boolean(window.supabase && settings?.supabaseUrl?.startsWith('https://')
@@ -17,7 +17,7 @@ let client;
 if (online) {
   try {
     client = window.supabase.createClient(settings.supabaseUrl, settings.supabasePublishableKey, {
-      auth: { flowType: 'pkce', storageKey: accessKey + ':auth' },
+      auth: { persistSession: false, detectSessionInUrl: false, autoRefreshToken: false },
     });
   } catch (error) {
     console.warn(error);
@@ -26,8 +26,8 @@ if (online) {
 }
 let invite = stored(accessKey + ':invite') || '';
 let token = stored(accessKey + ':token') || '';
-let authSession = null;
-let adminScreen = Boolean(stored(returnKey, true));
+let klausCode = stored(klausKey, true) || '';
+let adminScreen = isInvite(klausCode);
 let organizer = false;
 let round = null;
 let busy = false;
@@ -235,7 +235,7 @@ function fitResult() {
 
 const errors = {
   invitacion: 'El código no es válido o fue reemplazado. Pedile el código vigente a Klaus.',
-  organizador: 'Esta cuenta de GitHub todavía no tiene acceso de organizador.',
+  organizador: 'Ese código de Klaus no es válido.',
   nombre: 'Ese nombre ya tiene una jugada. Si es otra persona, agregá su apellido.',
   jugada: 'Revisá el nombre y las cinco fichas.',
   cerrada: 'Las apuestas ya se cerraron.',
@@ -277,21 +277,25 @@ function forgetInvite() {
   remember(accessKey + ':invite', '');
 }
 
+function forgetKlausCode() {
+  klausCode = '';
+  remember(klausKey, '', true);
+}
+
 async function refresh() {
   const checkRevision = revision;
   const isAdmin = adminScreen;
-  if (!client || (isAdmin ? !authSession : !isInvite(invite))) return;
+  if (!client || !isInvite(isAdmin ? klausCode : invite)) return;
 
-  const data = await rpc('oficina_estado', {
-    p_codigo: isAdmin ? null : invite,
-    p_token: !isAdmin && isToken(token) ? token : null,
-    p_admin: isAdmin,
-  });
+  const data = isAdmin
+    ? await rpc('oficina_panel', { p_clave: klausCode })
+    : await rpc('oficina_estado', { p_codigo: invite, p_token: isToken(token) ? token : null, p_admin: false });
   if (checkRevision !== revision) return;
 
   organizer = isAdmin && !data.error;
   if (data.error) {
-    if (data.error === 'invitacion') forgetInvite();
+    if (isAdmin) forgetKlausCode();
+    else if (data.error === 'invitacion') forgetInvite();
     round = null;
     render();
     feedback(errors[data.error] || 'No pudimos cargar la ronda.', true);
@@ -395,23 +399,22 @@ function render() {
   get('status').textContent = {
     open: 'Apuestas abiertas', closed: 'Apuestas cerradas', revealed: 'Oficina revelada',
   }[phase] || 'Ronda privada';
-  get('mode').textContent = adminScreen ? 'Volver al juego' : 'Organizar ronda';
   get('mode').disabled = busy;
   get('gate').hidden = Boolean(phase);
-  get('gate-title').textContent = adminScreen ? 'Acceso de organizador' : 'Entrá a la ronda';
+  get('gate-title').textContent = adminScreen ? 'Klaus' : 'Entrá a la ronda';
   get('gate-help').textContent = !client
     ? connectionError || 'La versión multijugador se activa al conectar Supabase en config.js.'
-    : adminScreen ? 'Entrá con la cuenta de GitHub autorizada para organizar el juego.'
-      : 'Usá el código que te pasó el equipo.';
+    : 'Usá el código que te pasaron.';
   get('join-form').hidden = !client || adminScreen;
   get('join-form').querySelector('button').disabled = busy;
-  get('login-actions').hidden = !client || !adminScreen || Boolean(authSession);
-  get('login').disabled = busy;
+  get('klaus-entry').hidden = !client || adminScreen;
+  get('klaus-form').hidden = !client || !adminScreen;
+  get('klaus-form').querySelector('button').disabled = busy;
   get('play-panel').hidden = !canPlay();
   get('own-panel').hidden = !own;
   if (own) get('own-message').textContent = round.own.name + ', tus cinco fichas ya están en juego. El ranking se verá al revelar la oficina.';
   get('manage-panel').hidden = !admin && !onHold;
-  get('manage-panel').querySelector('h2').textContent = admin ? 'Organizar ronda' : 'Ronda cerrada';
+  get('manage-panel').querySelector('h2').textContent = admin ? 'Klaus' : 'Ronda cerrada';
   get('manage-help').textContent = admin
     ? {
       open: 'Dejá que el equipo ponga sus fichas. Cerrá las apuestas cuando llegue el momento de revelar.',
@@ -432,7 +435,7 @@ function render() {
   get('reveal-date-form').querySelector('button').disabled = busy;
   get('remove-date').disabled = busy;
   get('admin-tools').hidden = !admin;
-  get('admin-session').hidden = !adminScreen || !authSession;
+  get('admin-session').hidden = !adminScreen;
   get('logout').disabled = busy;
   get('player-session').hidden = !phase || admin;
   get('leave').disabled = busy;
@@ -451,7 +454,6 @@ function render() {
 
 function enterScreen(isAdmin) {
   adminScreen = isAdmin;
-  remember(returnKey, isAdmin ? '1' : '', true);
   organizer = false;
   round = null;
   draft = [];
@@ -463,7 +465,9 @@ function enterScreen(isAdmin) {
 
 async function adminAction(action, params = {}) {
   if (!organizer || !round) return false;
-  const data = await rpc('oficina_organizar', { p_ronda: round.id, p_accion: action, p_datos: params });
+  const data = await rpc('oficina_admin', {
+    p_clave: klausCode, p_ronda: round.id, p_accion: action, p_datos: params,
+  });
   if (data.error) {
     if (['ronda', 'fase', 'organizador'].includes(data.error)) await refresh();
     feedback(errors[data.error] || 'No pudimos guardar el cambio.', true);
@@ -483,12 +487,11 @@ get('name').addEventListener('input', renderPlays);
 get('office-name').addEventListener('input', refreshRevealButton);
 get('undo').addEventListener('click', () => removePin(draft.length - 1));
 get('mode').addEventListener('click', () => {
-  if (!client) {
-    adminScreen = !adminScreen;
+  void run(async () => {
+    await enterScreen(true);
     render();
-    return;
-  }
-  void run(() => enterScreen(!adminScreen));
+    get('klaus-code').focus();
+  });
 });
 
 get('join-form').addEventListener('submit', (event) => {
@@ -520,19 +523,30 @@ get('leave').addEventListener('click', () => void run(async () => {
   await enterScreen(false);
 }));
 
-get('login').addEventListener('click', () => void run(async () => {
-  remember(returnKey, '1', true);
-  const { error } = await client.auth.signInWithOAuth({
-    provider: 'github',
-    options: { redirectTo: location.origin + location.pathname },
+get('klaus-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const code = get('klaus-code').value.trim().toLowerCase();
+  if (!isInvite(code)) {
+    feedback(errors.organizador, true);
+    return;
+  }
+  void run(async () => {
+    const data = await rpc('oficina_panel', { p_clave: code });
+    if (data.error) {
+      feedback(errors[data.error] || 'No pudimos validar el código de Klaus.', true);
+      return;
+    }
+    klausCode = code;
+    remember(klausKey, klausCode, true);
+    get('klaus-code').value = '';
+    organizer = true;
+    setRound(data);
   });
-  if (error) throw error;
-}));
+});
 
 get('logout').addEventListener('click', () => void run(async () => {
-  const { error } = await client.auth.signOut({ scope: 'local' });
-  if (error) throw error;
-  authSession = null;
+  forgetKlausCode();
+  get('klaus-code').value = '';
   await enterScreen(false);
 }));
 
@@ -611,16 +625,6 @@ get('copy-invite').addEventListener('click', async () => {
   }
 });
 
-async function initialize() {
-  if (!client) return;
-  await run(async () => {
-    const { data, error } = await client.auth.getSession();
-    if (error && adminScreen) throw error;
-    authSession = data?.session || null;
-    await refresh();
-  });
-}
-
 function startMap() {
   try {
     map = new maplibregl.Map({
@@ -667,7 +671,7 @@ function startMap() {
 
 render();
 startMap();
-void initialize();
+void run(refresh);
 setInterval(renderCountdown, 1000);
 setInterval(poll, 5000);
 document.addEventListener('visibilitychange', poll);

@@ -121,9 +121,12 @@ dialog p { margin: 10px 0 18px; line-height: 1.55; }
 
 .access-panel p, .own-panel p { margin-bottom: 12px; }
 .access-panel .actions { margin-top: 12px; }
-#invite-input, #invite-output { font-family: ui-monospace, monospace; font-size: .875rem; }
+#invite-input, #invite-output, #klaus-code { font-family: ui-monospace, monospace; font-size: .875rem; }
 #access-tools { padding: 12px 0; margin-top: 12px; border-top: 1px solid var(--line); }
-#admin-session { margin-top: 10px; }
+.klaus-links { margin-top: 14px; }
+.klaus-links .link { padding: 2px 0; text-align: left; text-decoration: underline; }
+.klaus-links .link:hover { color: var(--purple); }
+#klaus-entry { margin-top: 14px; }
 #invite-output { margin-bottom: 6px; }
 #office-field { margin-top: 15px; }
 #admin-tools .button { width: 100%; }
@@ -133,7 +136,6 @@ dialog p { margin: 10px 0 18px; line-height: 1.55; }
 <header class="topbar">
   <div class="frame">
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span>La próxima oficina</div>
-    <button id="mode" type="button" class="link">Organizar ronda</button>
   </div>
 </header>
 <main class="frame">
@@ -170,9 +172,12 @@ dialog p { margin: 10px 0 18px; line-height: 1.55; }
           <input id="invite-input" type="password" required maxlength="64" autocomplete="off" spellcheck="false">
           <div class="actions"><button class="button primary" type="submit">Entrar al juego</button></div>
         </form>
-        <div class="actions" id="login-actions" hidden>
-          <button class="button primary" id="login" type="button">Entrar con GitHub</button>
-        </div>
+        <p class="small klaus-links" id="klaus-entry" hidden>Si sos Klaus, <button class="link" id="mode" type="button">entrá acá</button> para poner la dirección cuando se sepa.</p>
+        <form id="klaus-form" hidden>
+          <label for="klaus-code">Tu código</label>
+          <input id="klaus-code" type="password" required maxlength="64" autocomplete="off" spellcheck="false">
+          <div class="actions"><button class="button primary" type="submit">Entrar</button></div>
+        </form>
       </section>
       <form id="play-panel" hidden>
         <div class="card-header">
@@ -230,7 +235,7 @@ dialog p { margin: 10px 0 18px; line-height: 1.55; }
         <p id="result-label" class="small"></p>
         <ol id="ranking" class="ranking"></ol>
       </section>
-      <div id="admin-session" hidden><button id="logout" type="button" class="link">Cerrar sesión de GitHub en el juego</button></div>
+      <div id="admin-session" class="klaus-links" hidden><button id="logout" type="button" class="link">Volver al juego</button></div>
       <div id="player-session" hidden><button id="leave" type="button" class="link">Salir de la ronda</button></div>
       <p id="feedback" class="feedback" role="status"></p>
       <details class="rules">
@@ -254,6 +259,6 @@ dialog p { margin: 10px 0 18px; line-height: 1.55; }
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.13.0/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script src="./config.js"></script>
-<script src="./app.js"></script>
+<script src="./app.js?v=codigo-klaus"></script>
 </body>
 </html>
